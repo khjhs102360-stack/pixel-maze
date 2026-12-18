@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>像素迷宮：尋找寶藏</title>
+<style>
+  :root { --bg:#101827; --panel:#1b2940; --ink:#f4f0d8; --gold:#ffd166; --green:#75d69c; }
+  * { box-sizing:border-box; }
+  body {
+    margin:0; min-height:100vh; padding:24px 14px;
+    display:flex; justify-content:center; align-items:center;
+    background:radial-gradient(circle at top,#263b55 0,#101827 58%);
+    color:var(--ink); font-family:system-ui,"Microsoft JhengHei",sans-serif;
+  }
+  .wrap { width:min(760px,100%); }
+  header { text-align:center; margin-bottom:16px; }
+  h1 { margin:0 0 6px; font-size:clamp(25px,5vw,38px); letter-spacing:2px; color:var(--gold); text-shadow:3px 3px #7b4b25; }
+  .subtitle { color:#b9c9d9; font-size:14px; }
+  .panel { background:rgba(27,41,64,.94); border:3px solid #526782; border-radius:12px; padding:16px; box-shadow:0 12px 35px #0008; }
+  .hud { display:flex; flex-wrap:wrap; justify-content:space-between; gap:10px; margin-bottom:12px; }
+  .stat { background:#101b2c; border:2px solid #40536c; border-radius:8px; padding:8px 12px; min-width:112px; text-align:center; font-weight:700; }
+  .stat span { color:var(--gold); }
+  .game-area { position:relative; display:flex; justify-content:center; overflow:auto; padding:8px; background:#0b1421; border:3px solid #40536c; border-radius:8px; }
+  canvas { display:block; width:min(100%,560px); height:auto; image-rendering:pixelated; background:#172b32; }
+  .below { display:grid; grid-template-columns:1fr auto auto; gap:10px; align-items:center; margin-top:14px; }
+  .instructions { color:#c7d4e2; font-size:14px; line-height:1.7; }
+  .key { display:inline-block; background:#33465f; border:1px solid #7890aa; border-bottom-width:3px; border-radius:5px; padding:1px 7px; color:white; font-weight:700; }
+  button { cursor:pointer; border:0; border-radius:8px; padding:11px 16px; color:#172235; background:var(--gold); font-weight:800; font-size:14px; box-shadow:0 4px #b87932; }
+  button:active { transform:translateY(2px); box-shadow:0 2px #b87932; }
+  button.secondary { background:#b9c9d9; box-shadow:0 4px #71869e; }
+  .message { min-height:28px; text-align:center; margin-top:12px; color:var(--green); font-weight:700; }
+  .mobile { display:none; margin:10px auto 0; width:170px; grid-template-columns:repeat(3,1fr); gap:6px; }
+  .mobile button { padding:10px 0; font-size:18px; }
+  .mobile button:nth-child(1) { grid-column:2; }
+  .mobile button:nth-child(2) { grid-column:1; grid-row:2; }
+  .mobile button:nth-child(3) { grid-column:2; grid-row:2; }
+  .mobile button:nth-child(4) { grid-column:3; grid-row:2; }
+  .screen-overlay {
+    position:absolute; inset:8px; z-index:2; display:flex; align-items:center; justify-content:center;
+    padding:18px; background:rgba(8,16,27,.88); text-align:center;
+  }
+  /* The overlay uses flex layout, so explicitly honor the HTML hidden attribute. */
+  .screen-overlay[hidden] { display:none; }
+  .screen-card {
+    width:min(390px,100%); padding:22px 18px; background:#1b2940;
+    border:3px solid #8295a9; border-radius:12px; box-shadow:0 8px 28px #0009;
+  }
+  .screen-card h2 { margin:0 0 10px; color:var(--gold); font-size:25px; }
+  .screen-card p { margin:8px 0 16px; color:#d5e0eb; line-height:1.7; font-size:14px; }
+  .screen-actions { display:flex; justify-content:center; flex-wrap:wrap; gap:10px; }
+  @media (max-width:560px) {
+    .below { grid-template-columns:1fr 1fr; }
+    .instructions { grid-column:1 / -1; }
+    .mobile { display:grid; }
+    .stat { flex:1; min-width:90px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>PIXEL MAZE</h1>
+    <div class="subtitle">像素迷宮：尋找寶藏　｜　收集金幣，找到寶箱，再前往出口！</div>
+  </header>
+  <main class="panel">
+    <div class="hud">
+      <div class="stat">🪙 金幣：<span id="coins">0 / 5</span></div>
+      <div class="stat">⭐ 分數：<span id="score">0</span></div>
+      <div class="stat">⏱ 時間：<span id="time">0</span> 秒</div>
+      <div class="stat">🎒 寶箱：<span id="chest">未取得</span></div>
+    </div>
+    <div class="game-area">
+      <canvas id="game" width="560" height="560" aria-label="迷宮遊戲畫面"></canvas>
+      <div class="screen-overlay" id="screenOverlay">
+        <div class="screen-card">
+          <h2 id="overlayTitle">像素迷宮：尋找寶藏</h2>
+          <p id="overlayText">歡迎來到像素迷宮！<br>收集全部 5 枚金幣和寶箱，最後抵達綠色出口即可通關。<br><br>操作方式：方向鍵或 WASD 移動。<br>手機也可以使用下方方向按鈕。</p>
+          <div class="screen-actions">
+            <button id="startButton">開始遊戲</button>
+            <button class="secondary" id="overlayMenuButton" hidden>返回主畫面</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="below">
+      <div class="instructions">
+        <b>遊戲目標：</b>收集全部 5 枚金幣、找到寶箱，最後走到綠色出口。<br>
+        <b>操作：</b><span class="key">↑</span> <span class="key">↓</span> <span class="key">←</span> <span class="key">→</span> 或 <span class="key">W</span> <span class="key">A</span> <span class="key">S</span> <span class="key">D</span><br>
+        <b>規則：</b>灰色磚牆不能穿越；金幣每枚 100 分，寶箱 300 分。
+      </div>
+      <button id="restart">重新開始</button>
+      <button class="secondary" id="mainMenu">返回主畫面</button>
+    </div>
+    <div class="mobile" aria-label="觸控方向鍵">
+      <button data-dir="up">▲</button><button data-dir="left">◀</button><button data-dir="down">▼</button><button data-dir="right">▶</button>
+    </div>
+    <div class="message" id="message">請按「開始遊戲」開始冒險！</div>
+  </main>
+</div>
+<script>
+(() => {
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const tile = 40, cols = 14, rows = 14;
+  const mapTemplate = [
+    "##############",
+    "#P....#......#",
+    "###.#.#.####.#",
+    "#...#...#....#",
+    "#.#####.#.##.#",
+    "#.....#.#....#",
+    "#.##..#...##.#",
+    "#....###.....#",
+    "##.#.....###.#",
+    "#..#.###.....#",
+    "#....#...##..#",
+    "#.####.#.....#",
+    "#......#.....#",
+    "############E#"
+  ];
+  let map, player, coins, chest, enemies, startTime, elapsed, timer, won, gameOver, gameStarted, enemyTick;
+  const coinSpots = [{x:3,y:3},{x:9,y:1},{x:11,y:5},{x:2,y:10},{x:11,y:12}];
+  const chestSpot = {x:10,y:9};
+  const exit = {x:12,y:13};
+  // 敵人只在走廊內左右巡邏，碰到玩家就結束遊戲。
+  const enemyRoutes = [
+    { y:3, minX:9, maxX:12, speed:1 },
+    { y:5, minX:9, maxX:12, speed:-1 }
+  ];
+
+  const $ = id => document.getElementById(id);
+  function scoreValue() {
+    return coins.filter(c=>c.got).length * 100 + (chest ? 300 : 0);
+  }
+  function updateHud() {
+    $('coins').textContent = `${coins.filter(c=>c.got).length} / ${coins.length}`;
+    $('chest').textContent = chest ? '已取得' : '未取得';
+    $('score').textContent = scoreValue();
+    $('time').textContent = elapsed;
+  }
+  function prepareGame() {
+    clearInterval(timer);
+    map = mapTemplate.map(r => r.split(''));
+    player = {x:1,y:1};
+    coins = coinSpots.map(p => ({...p, got:false}));
+    enemies = enemyRoutes.map(route => ({
+      x: route.speed > 0 ? route.minX : route.maxX,
+      y: route.y, minX: route.minX, maxX: route.maxX, direction: route.speed
+    }));
+    chest = false; won = false; gameOver = false; gameStarted = false; elapsed = 0; enemyTick = 0;
+    updateHud();
+    $('message').textContent = '請按「開始遊戲」開始冒險！';
+    draw();
+  }
+  function showOverlay(title, text, buttonText, showMenuButton=false) {
+    $('overlayTitle').textContent = title;
+    $('overlayText').innerHTML = text;
+    $('startButton').textContent = buttonText;
+    $('overlayMenuButton').hidden = !showMenuButton;
+    $('screenOverlay').hidden = false;
+  }
+  function startGame() {
+    if (won || gameStarted) prepareGame();
+    gameStarted = true;
+    startTime = Date.now();
+    timer = setInterval(() => {
+      if (gameStarted && !won && !gameOver) {
+        elapsed = Math.floor((Date.now()-startTime)/1000);
+        enemyTick++;
+        // 每 2 個計時刻度移動一次敵人，速度不會太快。
+        if (enemyTick % 2 === 0) moveEnemies();
+        updateHud();
+      }
+    }, 250);
+    $('screenOverlay').hidden = true;
+    $('message').textContent = '冒險開始！收集寶藏並找到出口。';
+    draw();
+  }
+  function returnToMenu() {
+    prepareGame();
+    showOverlay('像素迷宮：尋找寶藏',
+      '歡迎來到像素迷宮！<br>收集全部 5 枚金幣和寶箱，最後抵達綠色出口即可通關。<br><br>操作方式：方向鍵或 WASD 移動。<br>手機也可以使用下方方向按鈕。',
+      '開始遊戲');
+  }
+  function restartGame() {
+    prepareGame();
+    startGame();
+  }
+  function endByEnemy() {
+    if (!gameStarted || won || gameOver) return;
+    gameOver = true;
+    gameStarted = false;
+    clearInterval(timer);
+    elapsed = Math.floor((Date.now()-startTime)/1000);
+    updateHud();
+    $('message').textContent = '💥 被敵人抓到了！冒險結束。';
+    showOverlay('💥 遊戲結束！',
+      `你被迷宮中的敵人碰到了！<br><br>目前分數：${scoreValue()} 分<br>已經收集：${coins.filter(c=>c.got).length} / ${coins.length} 枚金幣<br><br>再試一次，避開敵人並帶走所有寶藏！`,
+      '重新挑戰', true);
+    draw();
+  }
+  function moveEnemies() {
+    if (!gameStarted || gameOver || won) return;
+    enemies.forEach(enemy => {
+      enemy.x += enemy.direction;
+      if (enemy.x >= enemy.maxX) { enemy.x = enemy.maxX; enemy.direction = -1; }
+      if (enemy.x <= enemy.minX) { enemy.x = enemy.minX; enemy.direction = 1; }
+      if (enemy.x === player.x && enemy.y === player.y) endByEnemy();
+    });
+    draw();
+  }
+  function move(dx,dy) {
+    if (!gameStarted || won || gameOver) return;
+    const nx=player.x+dx, ny=player.y+dy;
+    if (nx<0||ny<0||nx>=cols||ny>=rows||map[ny][nx]==='#') return;
+    player.x=nx; player.y=ny;
+    if (enemies.some(enemy => enemy.x===player.x && enemy.y===player.y)) {
+      endByEnemy();
+      return;
+    }
+    let collected = false;
+    coins.forEach(c => {
+      if (!c.got && c.x===nx && c.y===ny) {
+        c.got=true; collected=true;
+        $('message').textContent='叮！收集到一枚金幣，獲得 100 分！';
+      }
+    });
+    if (nx===chestSpot.x && ny===chestSpot.y && !chest) {
+      chest=true; collected=true;
+      $('message').textContent='太棒了！找到寶箱，獲得 300 分！';
+    }
+    updateHud();
+    if (nx===exit.x && ny===exit.y) {
+      if (coins.every(c=>c.got) && chest) {
+        won=true; gameStarted=false; clearInterval(timer);
+        elapsed = Math.floor((Date.now()-startTime)/1000);
+        updateHud();
+        $('message').textContent=`🎉 恭喜通關！完成時間 ${elapsed} 秒，總分 ${scoreValue()} 分！`;
+        showOverlay('🎉 恭喜通關！',
+          `你成功收集全部金幣並找到寶箱！<br><br>完成時間：${elapsed} 秒<br>最終分數：${scoreValue()} 分`,
+          '再玩一次', true);
+      } else {
+        const missing = [];
+        if (coins.some(c=>!c.got)) missing.push('金幣');
+        if (!chest) missing.push('寶箱');
+        $('message').textContent='出口尚未開啟！還需要：'+missing.join('、')+'。';
+      }
+    } else if (!collected) {
+      $('message').textContent='繼續探索，找到所有寶藏！';
+    }
+    draw();
+  }
+  function rect(x,y,w,h,color) { ctx.fillStyle=color; ctx.fillRect(x,y,w,h); }
+  function drawTile(x,y,isWall) {
+    const px=x*tile, py=y*tile;
+    if (isWall) {
+      rect(px,py,tile,tile,'#536477'); rect(px+2,py+2,tile-4,tile-4,'#718398');
+      rect(px+3,py+18,tile-6,3,'#48596b'); rect(px+18,py+3,3,15,'#48596b');
+      rect(px+8,py+25,3,10,'#8999a8');
+    } else {
+      rect(px,py,tile,tile,'#284b43'); rect(px+3,py+3,4,4,'#376657');
+      rect(px+26,py+25,5,4,'#1d3b37'); rect(px+11,py+31,3,3,'#47735a');
+    }
+  }
+  function drawCoin(x,y) {
+    const px=x*tile,py=y*tile;
+    rect(px+15,py+10,10,20,'#d58b27'); rect(px+12,py+13,16,14,'#ffd34e');
+    rect(px+17,py+15,4,10,'#fff0a3'); rect(px+14,py+8,12,3,'#ffe68a');
+  }
+  function drawChest(x,y) {
+    const px=x*tile,py=y*tile;
+    rect(px+9,py+15,23,17,'#8b4c28'); rect(px+8,py+12,24,8,'#c47a35');
+    rect(px+9,py+20,23,3,'#e5b34f'); rect(px+18,py+20,5,7,'#ffe17a');
+    rect(px+11,py+29,4,4,'#59321f'); rect(px+27,py+29,4,4,'#59321f');
+  }
+  function drawEnemy(enemy) {
+    const px=enemy.x*tile, py=enemy.y*tile;
+    // 紅色像素史萊姆敵人
+    rect(px+10,py+17,20,15,'#9d354b');
+    rect(px+13,py+11,14,10,'#d94b5d');
+    rect(px+12,py+15,5,5,'#fff0d5');
+    rect(px+23,py+15,5,5,'#fff0d5');
+    rect(px+14,py+16,2,3,'#202638');
+    rect(px+25,py+16,2,3,'#202638');
+    rect(px+17,py+25,7,3,'#63283b');
+    rect(px+8,py+30,5,4,'#6f293d');
+    rect(px+27,py+30,5,4,'#6f293d');
+  }
+  function drawPlayer() {
+    const px=player.x*tile,py=player.y*tile;
+    rect(px+13,py+7,14,8,'#f2c39a'); rect(px+11,py+5,18,5,'#593b2b');
+    rect(px+14,py+15,12,11,'#4c91d2'); rect(px+11,py+25,7,9,'#263b68'); rect(px+23,py+25,7,9,'#263b68');
+    rect(px+16,py+10,3,3,'#273344'); rect(px+23,py+10,3,3,'#273344');
+    rect(px+8,py+17,4,9,'#f2c39a'); rect(px+28,py+17,4,9,'#f2c39a');
+  }
+  function draw() {
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    for(let y=0;y<rows;y++) for(let x=0;x<cols;x++) drawTile(x,y,map[y][x]==='#');
+    coins.forEach(c=>{if(!c.got)drawCoin(c.x,c.y);});
+    if(!chest) drawChest(chestSpot.x,chestSpot.y);
+    enemies.forEach(drawEnemy);
+    const ex=exit.x*tile, ey=exit.y*tile;
+    rect(ex+8,ey+7,24,27,'#1c5d45'); rect(ex+12,ey+10,16,24,'#55d68a');
+    rect(ex+17,ey+14,6,17,'#b8ffd0');
+    drawPlayer();
+  }
+  document.addEventListener('keydown', e => {
+    const k=e.key.toLowerCase();
+    const dirs={arrowup:[0,-1],w:[0,-1],arrowdown:[0,1],s:[0,1],arrowleft:[-1,0],a:[-1,0],arrowright:[1,0],d:[1,0]};
+    if(dirs[k] && gameStarted) { e.preventDefault(); move(...dirs[k]); }
+  });
+  document.querySelectorAll('[data-dir]').forEach(b => {
+    const dirs={up:[0,-1],down:[0,1],left:[-1,0],right:[1,0]};
+    b.addEventListener('click',()=>move(...dirs[b.dataset.dir]));
+  });
+  $('startButton').addEventListener('click', () => {
+    if (won || gameOver || gameStarted || $('startButton').textContent==='再玩一次' || $('startButton').textContent==='重新挑戰') prepareGame();
+    startGame();
+  });
+  $('overlayMenuButton').addEventListener('click',returnToMenu);
+  $('restart').addEventListener('click',restartGame);
+  $('mainMenu').addEventListener('click',returnToMenu);
+  prepareGame();
+  showOverlay('像素迷宮：尋找寶藏',
+    '歡迎來到像素迷宮！<br>收集全部 5 枚金幣和寶箱，最後抵達綠色出口即可通關。<br><br>操作方式：方向鍵或 WASD 移動。<br>手機也可以使用下方方向按鈕。',
+    '開始遊戲');
+})();
+</script>
+</body>
+</html>
